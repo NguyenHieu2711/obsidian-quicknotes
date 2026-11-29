@@ -31,6 +31,7 @@ object DualWidgetContract {
     const val EXTRA_WIDGET_KIND = "extra_widget_kind"
     const val EXTRA_MODE = "extra_mode"
     const val EXTRA_ITEM_UID = "extra_item_uid"
+    const val EXTRA_LINK_URL = "extra_link_url"
 
     const val MODE_ADD_NOTE = "add_note"
     const val MODE_ADD_TASK = "add_task"
@@ -40,6 +41,7 @@ object DualWidgetContract {
     const val MODE_ASSIGN_TASK_GROUP = "assign_task_group"
     const val MODE_EDIT_NOTE = "edit_note"
     const val MODE_EDIT_TASK = "edit_task"
+    const val MODE_OPEN_LINK = "open_link"
     const val MODE_TOGGLE_NOTE_STAR = "toggle_note_star"
     const val MODE_TOGGLE_TASK_STAR = "toggle_task_star"
     const val MODE_TOGGLE_TASK_DONE = "toggle_task_done"
@@ -479,13 +481,21 @@ private class NotesRemoteViewsFactory(
             putExtra(DualWidgetContract.EXTRA_MODE, DualWidgetContract.MODE_EDIT_NOTE)
             putExtra(DualWidgetContract.EXTRA_ITEM_UID, item.uid)
         }
+        val openLinkFillIntent = extracted?.let { ext ->
+            Intent().apply {
+                putExtra(DualWidgetContract.EXTRA_MODE, DualWidgetContract.MODE_OPEN_LINK)
+                putExtra(DualWidgetContract.EXTRA_ITEM_UID, item.uid)
+                putExtra(DualWidgetContract.EXTRA_LINK_URL, ext.url)
+            }
+        }
         if (isEmbedOnly) {
-            rv.setOnClickFillInIntent(R.id.wn_embed_card, editFillIntent)
+            rv.setOnClickFillInIntent(R.id.wn_embed_card, openLinkFillIntent ?: editFillIntent)
+            rv.setOnClickFillInIntent(R.id.wn_embed_edit, editFillIntent)
         } else {
             rv.setOnClickFillInIntent(R.id.wn_bubble_box, editFillIntent)
             rv.setOnClickFillInIntent(R.id.wn_text, editFillIntent)
-            if (extracted != null) {
-                rv.setOnClickFillInIntent(R.id.wn_embed_card, editFillIntent)
+            if (openLinkFillIntent != null) {
+                rv.setOnClickFillInIntent(R.id.wn_embed_card, openLinkFillIntent)
             }
         }
 

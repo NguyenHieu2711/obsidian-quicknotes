@@ -3,6 +3,7 @@ package com.nguyenhieu.quicknotes
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -39,6 +40,19 @@ class WidgetTrampolineActivity : Activity() {
                 if (itemUid.isNotEmpty()) {
                     WidgetVaultHelper.toggleTaskDone(applicationContext, itemUid)
                     hapticTick()
+                }
+            }
+            DualWidgetContract.MODE_OPEN_LINK -> {
+                val url = intent?.getStringExtra(DualWidgetContract.EXTRA_LINK_URL)?.trim().orEmpty()
+                if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+                    try {
+                        hapticTick()
+                        val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(viewIntent)
+                    } catch (_: Throwable) {
+                    }
                 }
             }
             DualWidgetContract.MODE_ASSIGN_NOTE_GROUP,
