@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -90,10 +91,26 @@ object DualWidgetContract {
         }
     }
 
+    fun isCompactWidgetSize(mgr: AppWidgetManager, widgetId: Int): Boolean {
+        val opts = try {
+            mgr.getAppWidgetOptions(widgetId)
+        } catch (_: Throwable) {
+            null
+        } ?: return false
+        val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+        val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+        return (minW in 1..134) || (minH in 1..119)
+    }
+
     /** Fast partial header update + list refresh (zero layout tear-down!) */
     fun refreshHeaderAndList(context: Context, kind: String, widgetId: Int) {
         try {
             val mgr = AppWidgetManager.getInstance(context)
+            if (isCompactWidgetSize(mgr, widgetId)) {
+                if (kind == KIND_NOTES) NotesWidgetProvider.updateSingleWidget(context, mgr, widgetId)
+                else TasksWidgetProvider.updateSingleWidget(context, mgr, widgetId)
+                return
+            }
             if (kind == KIND_NOTES) {
                 val partial = RemoteViews(context.packageName, R.layout.widget_notes)
                 val grp = WidgetVaultHelper.getWidgetGroupFilter(context, widgetId, WidgetVaultHelper.GROUP_ALL)
@@ -170,6 +187,19 @@ class NotesWidgetProvider : AppWidgetProvider() {
         VaultRepository.syncFromExternalVaultAsync(context, listOf(VaultRepository.REL_QUICK_NOTES))
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateSingleWidget(context, appWidgetManager, appWidgetId)
+        if (!DualWidgetContract.isCompactWidgetSize(appWidgetManager, appWidgetId)) {
+            appWidgetManager.notifyAppWidgetViewDataChanged(intArrayOf(appWidgetId), R.id.w_notes_list)
+        }
+    }
+
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
         WidgetVaultHelper.clearWidgetPrefs(context, appWidgetIds)
@@ -177,6 +207,24 @@ class NotesWidgetProvider : AppWidgetProvider() {
 
     companion object {
         fun updateSingleWidget(context: Context, mgr: AppWidgetManager, widgetId: Int) {
+            if (DualWidgetContract.isCompactWidgetSize(mgr, widgetId)) {
+                val compactViews = RemoteViews(context.packageName, R.layout.widget_notes_compact)
+                val addIntent = Intent(context, WidgetActionActivity::class.java).apply {
+                    action = DualWidgetContract.ACTION_HEADER_CLICK
+                    putExtra(DualWidgetContract.EXTRA_WIDGET_ID, widgetId)
+                    putExtra(DualWidgetContract.EXTRA_WIDGET_KIND, DualWidgetContract.KIND_NOTES)
+                    putExtra(DualWidgetContract.EXTRA_MODE, DualWidgetContract.MODE_ADD_NOTE)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    data = Uri.parse("obsidianquick://notes_add/$widgetId")
+                }
+                compactViews.setOnClickPendingIntent(
+                    R.id.w_compact_add_btn,
+                    DualWidgetContract.buildActivityPendingIntent(context, 16000 + widgetId, addIntent)
+                )
+                mgr.updateAppWidget(widgetId, compactViews)
+                return
+            }
+
             val views = RemoteViews(context.packageName, R.layout.widget_notes)
 
             val groupFilter = WidgetVaultHelper.getWidgetGroupFilter(context, widgetId, WidgetVaultHelper.GROUP_ALL)
@@ -539,6 +587,19 @@ class TasksWidgetProvider : AppWidgetProvider() {
         )
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateSingleWidget(context, appWidgetManager, appWidgetId)
+        if (!DualWidgetContract.isCompactWidgetSize(appWidgetManager, appWidgetId)) {
+            appWidgetManager.notifyAppWidgetViewDataChanged(intArrayOf(appWidgetId), R.id.w_tasks_list)
+        }
+    }
+
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
         WidgetVaultHelper.clearWidgetPrefs(context, appWidgetIds)
@@ -546,6 +607,24 @@ class TasksWidgetProvider : AppWidgetProvider() {
 
     companion object {
         fun updateSingleWidget(context: Context, mgr: AppWidgetManager, widgetId: Int) {
+            if (DualWidgetContract.isCompactWidgetSize(mgr, widgetId)) {
+                val compactViews = RemoteViews(context.packageName, R.layout.widget_tasks_compact)
+                val addIntent = Intent(context, WidgetActionActivity::class.java).apply {
+                    action = DualWidgetContract.ACTION_HEADER_CLICK
+                    putExtra(DualWidgetContract.EXTRA_WIDGET_ID, widgetId)
+                    putExtra(DualWidgetContract.EXTRA_WIDGET_KIND, DualWidgetContract.KIND_TASKS)
+                    putExtra(DualWidgetContract.EXTRA_MODE, DualWidgetContract.MODE_ADD_TASK)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    data = Uri.parse("obsidianquick://tasks_add/$widgetId")
+                }
+                compactViews.setOnClickPendingIntent(
+                    R.id.w_compact_add_btn,
+                    DualWidgetContract.buildActivityPendingIntent(context, 36000 + widgetId, addIntent)
+                )
+                mgr.updateAppWidget(widgetId, compactViews)
+                return
+            }
+
             val views = RemoteViews(context.packageName, R.layout.widget_tasks)
 
             val groupFilter = WidgetVaultHelper.getWidgetGroupFilter(context, widgetId, WidgetVaultHelper.GROUP_ALL)
