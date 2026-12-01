@@ -251,12 +251,13 @@ class WidgetActionActivity : Activity() {
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(12), dp(6), dp(12), dp(4))
+                setPadding(dp(6), dp(6), dp(6), dp(4))
             }
             val tv = TextView(this).apply {
                 text = initialLabel
                 textSize = 14f
                 maxLines = 1
+                gravity = Gravity.CENTER
             }
             val dot = View(this).apply {
                 background = GradientDrawable().apply {
@@ -264,7 +265,10 @@ class WidgetActionActivity : Activity() {
                     setColor(Color.parseColor("#8B9CB8"))
                 }
             }
-            col.addView(tv)
+            col.addView(
+                tv,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
             col.addView(
                 dot,
                 LinearLayout.LayoutParams(dp(4), dp(4)).apply {
@@ -279,9 +283,9 @@ class WidgetActionActivity : Activity() {
         val customInitLabel = if (dateMode == 2) String.format(Locale.US, "%02d/%02d", selectedDay, selectedMonth + 1) else "Lịch"
         val (calCol, calParts) = makeDateTab(customInitLabel)
 
-        dateRow.addView(todayCol)
-        dateRow.addView(tomorrowCol)
-        dateRow.addView(calCol)
+        dateRow.addView(todayCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        dateRow.addView(tomorrowCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        dateRow.addView(calCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         setTimePane.addView(
             dateRow,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -443,10 +447,19 @@ class WidgetActionActivity : Activity() {
             textSize = 20f
             setPadding(dp(14), dp(4), dp(8), dp(4))
         }
-        unitCol.addView(unitMinTv)
-        unitCol.addView(unitHourTv)
+        unitCol.addView(
+            unitMinTv,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        unitCol.addView(
+            unitHourTv,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
 
-        relMainRow.addView(relLeftCol)
+        relMainRow.addView(
+            relLeftCol,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
         relMainRow.addView(
             relVertLine,
             LinearLayout.LayoutParams(dp(1).coerceAtLeast(1), dp(58)).apply {
@@ -460,7 +473,10 @@ class WidgetActionActivity : Activity() {
                 bottomMargin = dp(18)
             }
         )
-        relativePane.addView(relMainRow)
+        relativePane.addView(
+            relMainRow,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
         contentHost.addView(
             relativePane,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
