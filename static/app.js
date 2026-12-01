@@ -45,7 +45,7 @@
     vaultLabel: "",
     hasAllFilesAccess: false,
     lastKnownModified: 0,
-    appVersion: "1.6.16",
+    appVersion: "1.6.17",
 
     quickItems: [],
     noteStreams: [],

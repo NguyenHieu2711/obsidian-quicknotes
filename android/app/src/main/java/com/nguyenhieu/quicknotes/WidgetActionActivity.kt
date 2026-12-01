@@ -1,25 +1,30 @@
 package com.nguyenhieu.quicknotes
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.DatePickerDialog
-import android.app.TimePickerDialog
+import android.app.Dialog
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.text.Editable
+import android.text.InputFilter
 import android.text.InputType
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -141,64 +146,495 @@ class WidgetActionActivity : Activity() {
     }
 
     private fun openReminderPickerPopup(currentRemindAt: String, onPicked: (String) -> Unit) {
-        val hasCurrent = currentRemindAt.isNotBlank()
-        val labels = mutableListOf(
-            "Sau 1 giờ",
-            "Tối nay 21:00",
-            "Sáng mai 09:00",
-            "Chọn ngày & giờ..."
-        )
-        if (hasCurrent) labels.add("Xóa hẹn giờ")
+        val dlg = Dialog(this)
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dlg.setCanceledOnTouchOutside(true)
 
-        AlertDialog.Builder(this)
-            .setTitle("Hẹn giờ nhắc")
-            .setItems(labels.toTypedArray()) { _, which ->
-                when (which) {
-                    0 -> onPicked(TaskReminderHelper.buildPresetRemindAt("in_1h"))
-                    1 -> onPicked(TaskReminderHelper.buildPresetRemindAt("tonight_21"))
-                    2 -> onPicked(TaskReminderHelper.buildPresetRemindAt("tomorrow_9"))
-                    3 -> openNativeDateTimePicker(currentRemindAt, onPicked)
-                    4 -> onPicked("")
-                }
-            }
-            .show()
-    }
-
-    private fun openNativeDateTimePicker(currentRemindAt: String, onPicked: (String) -> Unit) {
-        val cal = Calendar.getInstance()
+        val initCal = Calendar.getInstance()
         val parsedMs = TaskReminderHelper.parseTriggerMillis(currentRemindAt)
         if (parsedMs != null) {
-            cal.timeInMillis = parsedMs
+            initCal.timeInMillis = parsedMs
         } else {
-            cal.add(Calendar.HOUR_OF_DAY, 1)
-            cal.set(Calendar.MINUTE, (cal.get(Calendar.MINUTE) / 5) * 5)
+            initCal.add(Calendar.MINUTE, 30)
+            val m = initCal.get(Calendar.MINUTE)
+            val rounded = ((m + 4) / 5) * 5
+            if (rounded >= 60) {
+                initCal.add(Calendar.HOUR_OF_DAY, 1)
+                initCal.set(Calendar.MINUTE, 0)
+            } else {
+                initCal.set(Calendar.MINUTE, rounded)
+            }
+            initCal.set(Calendar.SECOND, 0)
+            initCal.set(Calendar.MILLISECOND, 0)
         }
-        DatePickerDialog(
-            this,
-            { _, year, month, day ->
-                TimePickerDialog(
-                    this,
-                    { _, hour, minute ->
-                        val formatted = String.format(
-                            Locale.US,
-                            "%04d-%02d-%02d %02d:%02d",
-                            year,
-                            month + 1,
-                            day,
-                            hour,
-                            minute
-                        )
-                        onPicked(formatted)
-                    },
-                    cal.get(Calendar.HOUR_OF_DAY),
-                    cal.get(Calendar.MINUTE),
-                    true
-                ).show()
-            },
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH),
-            cal.get(Calendar.DAY_OF_MONTH)
-        ).show()
+
+        val todayCal = Calendar.getInstance()
+        val tomorrowCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, 1) }
+
+        var selectedYear = initCal.get(Calendar.YEAR)
+        var selectedMonth = initCal.get(Calendar.MONTH)
+        var selectedDay = initCal.get(Calendar.DAY_OF_MONTH)
+
+        var dateMode = when {
+            selectedYear == todayCal.get(Calendar.YEAR) &&
+                selectedMonth == todayCal.get(Calendar.MONTH) &&
+                selectedDay == todayCal.get(Calendar.DAY_OF_MONTH) -> 0
+            selectedYear == tomorrowCal.get(Calendar.YEAR) &&
+                selectedMonth == tomorrowCal.get(Calendar.MONTH) &&
+                selectedDay == tomorrowCal.get(Calendar.DAY_OF_MONTH) -> 1
+            else -> 2
+        }
+
+        var isRelativeMode = false
+        var relativeUnitIsHours = false
+
+        val rootCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#16181F"))
+                setStroke(dp(1), Color.parseColor("#272C3A"))
+                cornerRadius = dp(18).toFloat()
+            }
+            setPadding(dp(16), dp(16), dp(16), dp(15))
+        }
+
+        // --- 1. Top Segmented Mode Switch ("Đặt giờ" | "Báo sau") ---
+        val switchTrack = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#202430"))
+                cornerRadius = dp(20).toFloat()
+            }
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        val tabSetTime = TextView(this).apply {
+            text = "Đặt giờ"
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        val tabRelative = TextView(this).apply {
+            text = "Báo sau"
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        switchTrack.addView(tabSetTime, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        switchTrack.addView(tabRelative, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        rootCard.addView(
+            switchTrack,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+
+        // --- 2. Content Host (fixed consistent height across both modes) ---
+        val contentHost = FrameLayout(this)
+        rootCard.addView(
+            contentHost,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(210)).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(10)
+            }
+        )
+
+        // ==== TAB A: "Đặt giờ" (3 Date tabs: Hôm nay · Ngày mai · Lịch + Borderless Wheel) ====
+        val setTimePane = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+
+        val dateRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        fun makeDateTab(initialLabel: String): Pair<LinearLayout, Pair<TextView, View>> {
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(12), dp(6), dp(12), dp(4))
+            }
+            val tv = TextView(this).apply {
+                text = initialLabel
+                textSize = 14f
+                maxLines = 1
+            }
+            val dot = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#8B9CB8"))
+                }
+            }
+            col.addView(tv)
+            col.addView(
+                dot,
+                LinearLayout.LayoutParams(dp(4), dp(4)).apply {
+                    topMargin = dp(4)
+                }
+            )
+            return Pair(col, Pair(tv, dot))
+        }
+
+        val (todayCol, todayParts) = makeDateTab("Hôm nay")
+        val (tomorrowCol, tomorrowParts) = makeDateTab("Ngày mai")
+        val customInitLabel = if (dateMode == 2) String.format(Locale.US, "%02d/%02d", selectedDay, selectedMonth + 1) else "Lịch"
+        val (calCol, calParts) = makeDateTab(customInitLabel)
+
+        dateRow.addView(todayCol)
+        dateRow.addView(tomorrowCol)
+        dateRow.addView(calCol)
+        setTimePane.addView(
+            dateRow,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(8)
+            }
+        )
+
+        fun syncDateTabs() {
+            val tabs = listOf(todayParts, tomorrowParts, calParts)
+            for ((idx, pair) in tabs.withIndex()) {
+                val active = idx == dateMode
+                pair.first.setTextColor(Color.parseColor(if (active) "#F8FAFC" else "#788296"))
+                pair.first.typeface = if (active) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT
+                pair.second.visibility = if (active) View.VISIBLE else View.INVISIBLE
+            }
+        }
+        syncDateTabs()
+
+        todayCol.setOnClickListener {
+            val c = Calendar.getInstance()
+            selectedYear = c.get(Calendar.YEAR)
+            selectedMonth = c.get(Calendar.MONTH)
+            selectedDay = c.get(Calendar.DAY_OF_MONTH)
+            dateMode = 0
+            calParts.first.text = "Lịch"
+            hapticTick()
+            syncDateTabs()
+        }
+        tomorrowCol.setOnClickListener {
+            val c = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, 1) }
+            selectedYear = c.get(Calendar.YEAR)
+            selectedMonth = c.get(Calendar.MONTH)
+            selectedDay = c.get(Calendar.DAY_OF_MONTH)
+            dateMode = 1
+            calParts.first.text = "Lịch"
+            hapticTick()
+            syncDateTabs()
+        }
+        calCol.setOnClickListener {
+            DatePickerDialog(
+                this,
+                android.R.style.Theme_DeviceDefault_Dialog_Alert,
+                { _, y, m, d ->
+                    selectedYear = y
+                    selectedMonth = m
+                    selectedDay = d
+                    dateMode = 2
+                    calParts.first.text = String.format(Locale.US, "%02d/%02d", d, m + 1)
+                    hapticTick()
+                    syncDateTabs()
+                },
+                selectedYear,
+                selectedMonth,
+                selectedDay
+            ).show()
+        }
+
+        val hourWheel = DarkWheelPickerView(this, 0, 23, initCal.get(Calendar.HOUR_OF_DAY))
+        val minuteWheel = DarkWheelPickerView(this, 0, 59, initCal.get(Calendar.MINUTE))
+
+        val colonTv = TextView(this).apply {
+            text = ":"
+            textSize = 33f
+            setTextColor(Color.parseColor("#F8FAFC"))
+            gravity = Gravity.CENTER
+            setPadding(dp(4), 0, dp(4), dp(3))
+        }
+
+        val wheelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        wheelRow.addView(hourWheel)
+        wheelRow.addView(colonTv)
+        wheelRow.addView(minuteWheel)
+
+        setTimePane.addView(
+            wheelRow,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            }
+        )
+        contentHost.addView(
+            setTimePane,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+
+        // ==== TAB B: "Báo sau" (Pure Typographic Number Input + Vertical Separator + phút/giờ + Live Target Preview) ====
+        val relativePane = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+
+        val relMainRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val relLeftCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+
+        val relInput = EditText(this).apply {
+            setText("30")
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setHintTextColor(Color.parseColor("#4B5568"))
+            hint = "30"
+            textSize = 48f
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            background = null
+            setPadding(dp(10), 0, dp(10), dp(2))
+            inputType = InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(InputFilter.LengthFilter(3))
+            minWidth = dp(92)
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        }
+        val relUnderline = View(this).apply {
+            setBackgroundColor(Color.parseColor("#475063"))
+        }
+        val relPreviewTv = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#8791A6"))
+            gravity = Gravity.CENTER
+        }
+
+        relLeftCol.addView(relInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        relLeftCol.addView(
+            relUnderline,
+            LinearLayout.LayoutParams(dp(96), dp(1).coerceAtLeast(1)).apply {
+                topMargin = dp(2)
+            }
+        )
+        relLeftCol.addView(
+            relPreviewTv,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            }
+        )
+
+        val relVertLine = View(this).apply {
+            setBackgroundColor(Color.parseColor("#475063"))
+        }
+
+        val unitCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val unitMinTv = TextView(this).apply {
+            text = "phút"
+            textSize = 20f
+            setPadding(dp(14), dp(4), dp(8), dp(4))
+        }
+        val unitHourTv = TextView(this).apply {
+            text = "giờ"
+            textSize = 20f
+            setPadding(dp(14), dp(4), dp(8), dp(4))
+        }
+        unitCol.addView(unitMinTv)
+        unitCol.addView(unitHourTv)
+
+        relMainRow.addView(relLeftCol)
+        relMainRow.addView(
+            relVertLine,
+            LinearLayout.LayoutParams(dp(1).coerceAtLeast(1), dp(58)).apply {
+                leftMargin = dp(8)
+                bottomMargin = dp(18)
+            }
+        )
+        relMainRow.addView(
+            unitCol,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(18)
+            }
+        )
+        relativePane.addView(relMainRow)
+        contentHost.addView(
+            relativePane,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+
+        fun computeRelativeTargetMs(): Long {
+            val raw = relInput.text?.toString()?.trim()?.toIntOrNull() ?: 0
+            val amount = if (raw > 0) raw else 30
+            val stepMs = if (relativeUnitIsHours) 3_600_000L else 60_000L
+            return System.currentTimeMillis() + amount.toLong() * stepMs
+        }
+
+        fun updateRelativePreview() {
+            val targetMs = computeRelativeTargetMs()
+            val formatted = TaskReminderHelper.formatMillisToRemindAt(targetMs)
+            val display = TaskReminderHelper.formatNotificationDateTime(formatted)
+            relPreviewTv.text = if (display.startsWith("Hôm nay · ")) display.removePrefix("Hôm nay · ") else display
+        }
+
+        fun syncUnitVisual() {
+            unitMinTv.setTextColor(Color.parseColor(if (!relativeUnitIsHours) "#F8FAFC" else "#6E778B"))
+            unitMinTv.typeface = if (!relativeUnitIsHours) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT
+            unitHourTv.setTextColor(Color.parseColor(if (relativeUnitIsHours) "#F8FAFC" else "#6E778B"))
+            unitHourTv.typeface = if (relativeUnitIsHours) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT
+            updateRelativePreview()
+        }
+        syncUnitVisual()
+
+        unitMinTv.setOnClickListener {
+            relativeUnitIsHours = false
+            hapticTick()
+            syncUnitVisual()
+        }
+        unitHourTv.setOnClickListener {
+            relativeUnitIsHours = true
+            hapticTick()
+            syncUnitVisual()
+        }
+        relInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateRelativePreview()
+            }
+        })
+
+        fun syncModeSwitch() {
+            val activePill = GradientDrawable().apply {
+                setColor(Color.parseColor("#32384A"))
+                cornerRadius = dp(17).toFloat()
+            }
+            if (!isRelativeMode) {
+                tabSetTime.background = activePill
+                tabSetTime.setTextColor(Color.parseColor("#F8FAFC"))
+                tabSetTime.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                tabRelative.background = null
+                tabRelative.setTextColor(Color.parseColor("#7D869A"))
+                tabRelative.typeface = Typeface.DEFAULT
+                setTimePane.visibility = View.VISIBLE
+                relativePane.visibility = View.GONE
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.hideSoftInputFromWindow(relInput.windowToken, 0)
+            } else {
+                tabRelative.background = activePill
+                tabRelative.setTextColor(Color.parseColor("#F8FAFC"))
+                tabRelative.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                tabSetTime.background = null
+                tabSetTime.setTextColor(Color.parseColor("#7D869A"))
+                tabSetTime.typeface = Typeface.DEFAULT
+                setTimePane.visibility = View.GONE
+                relativePane.visibility = View.VISIBLE
+                updateRelativePreview()
+                relInput.requestFocus()
+                relInput.selectAll()
+                relInput.postDelayed({
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.showSoftInput(relInput, InputMethodManager.SHOW_IMPLICIT)
+                }, 40L)
+            }
+        }
+        syncModeSwitch()
+
+        tabSetTime.setOnClickListener {
+            if (isRelativeMode) {
+                isRelativeMode = false
+                hapticTick()
+                syncModeSwitch()
+            }
+        }
+        tabRelative.setOnClickListener {
+            if (!isRelativeMode) {
+                isRelativeMode = true
+                hapticTick()
+                syncModeSwitch()
+            }
+        }
+
+        // --- 3. Bottom Action Row (optional subtle Clear icon + clean emerald "Xong") ---
+        val footerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        if (currentRemindAt.isNotBlank()) {
+            val clearBtn = makeIconActionBtn(R.drawable.ic_w_trash, "#2A1C22", "#5C2B33") {
+                hapticTick()
+                onPicked("")
+                dlg.dismiss()
+            }
+            footerRow.addView(
+                clearBtn,
+                LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                    rightMargin = dp(8)
+                }
+            )
+        }
+
+        fun commitSelection() {
+            hapticTick()
+            val result = if (isRelativeMode) {
+                TaskReminderHelper.formatMillisToRemindAt(computeRelativeTargetMs())
+            } else {
+                String.format(
+                    Locale.US,
+                    "%04d-%02d-%02d %02d:%02d",
+                    selectedYear,
+                    selectedMonth + 1,
+                    selectedDay,
+                    hourWheel.value,
+                    minuteWheel.value
+                )
+            }
+            onPicked(result)
+            dlg.dismiss()
+        }
+
+        relInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                commitSelection()
+                true
+            } else {
+                false
+            }
+        }
+
+        val doneBtn = TextView(this).apply {
+            text = "Xong"
+            textSize = 15f
+            paint.isFakeBoldText = true
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#052E16"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#22C55E"))
+                cornerRadius = dp(12).toFloat()
+            }
+            setOnClickListener { commitSelection() }
+        }
+        footerRow.addView(doneBtn, LinearLayout.LayoutParams(0, dp(44), 1f))
+        rootCard.addView(
+            footerRow,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+
+        dlg.setContentView(rootCard)
+        dlg.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            val targetW = (resources.displayMetrics.widthPixels * 0.86f).toInt().coerceAtMost(dp(330))
+            setLayout(targetW, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.CENTER)
+            setDimAmount(0.50f)
+            @Suppress("DEPRECATION")
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        dlg.show()
     }
 
     private fun mountBottomCard(card: LinearLayout, openKeyboardFor: EditText? = null) {
