@@ -92,11 +92,30 @@ object WidgetVaultHelper {
         return next
     }
 
+    fun getWidgetHideDone(context: Context, appWidgetId: Int): Boolean {
+        val prefs = context.getSharedPreferences(VaultRepository.PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean("w_hide_done_$appWidgetId", false)
+    }
+
+    fun setWidgetHideDone(context: Context, appWidgetId: Int, hideDone: Boolean) {
+        context.getSharedPreferences(VaultRepository.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("w_hide_done_$appWidgetId", hideDone)
+            .apply()
+    }
+
+    fun toggleWidgetHideDone(context: Context, appWidgetId: Int): Boolean {
+        val next = !getWidgetHideDone(context, appWidgetId)
+        setWidgetHideDone(context, appWidgetId, next)
+        return next
+    }
+
     fun clearWidgetPrefs(context: Context, appWidgetIds: IntArray) {
         val edit = context.getSharedPreferences(VaultRepository.PREFS_NAME, Context.MODE_PRIVATE).edit()
         for (id in appWidgetIds) {
             edit.remove("w_grp_$id")
             edit.remove("w_sort_$id")
+            edit.remove("w_hide_done_$id")
         }
         edit.apply()
     }
@@ -679,7 +698,13 @@ object WidgetVaultHelper {
         }
     }
 
-    fun loadTasksForWidget(context: Context, groupFilter: String, sortMode: String, fastMirror: Boolean = false): List<TaskWidgetItem> {
+    fun loadTasksForWidget(
+        context: Context,
+        groupFilter: String,
+        sortMode: String,
+        fastMirror: Boolean = false,
+        hideDone: Boolean = false
+    ): List<TaskWidgetItem> {
         val md = if (fastMirror) VaultRepository.readQuickTasksMdFast(context) else VaultRepository.readQuickTasksMd(context)
         val doc = parseQuickTasksDoc(md)
         val all = mutableListOf<TaskWidgetItem>()
@@ -722,11 +747,12 @@ object WidgetVaultHelper {
             }
         }
 
-        val filtered = when (groupFilter) {
+        val groupFiltered = when (groupFilter) {
             GROUP_ALL -> all
             GROUP_FOCUS -> all.filter { it.groupKey == GROUP_FOCUS }
             else -> all.filter { it.groupKey.equals(groupFilter, ignoreCase = true) }
         }
+        val filtered = if (hideDone) groupFiltered.filter { !it.done } else groupFiltered
 
         return when (sortMode) {
             SORT_NAME -> filtered.sortedWith { a, b ->

@@ -27,6 +27,7 @@ object DualWidgetContract {
     const val ACTION_ITEM_CLICK = "com.nguyenhieu.quicknotes.ACTION_WIDGET_ITEM_CLICK"
     const val ACTION_HEADER_CLICK = "com.nguyenhieu.quicknotes.ACTION_WIDGET_HEADER_CLICK"
     const val ACTION_CYCLE_SORT = "com.nguyenhieu.quicknotes.ACTION_CYCLE_SORT"
+    const val ACTION_TOGGLE_HIDE_DONE = "com.nguyenhieu.quicknotes.ACTION_TOGGLE_HIDE_DONE"
 
     const val EXTRA_WIDGET_ID = "extra_widget_id"
     const val EXTRA_WIDGET_KIND = "extra_widget_kind"
@@ -125,8 +126,19 @@ object DualWidgetContract {
                 val partial = RemoteViews(context.packageName, R.layout.widget_tasks)
                 val grp = WidgetVaultHelper.getWidgetGroupFilter(context, widgetId, WidgetVaultHelper.GROUP_ALL)
                 val srt = WidgetVaultHelper.getWidgetSortMode(context, widgetId)
+                val hideDone = WidgetVaultHelper.getWidgetHideDone(context, widgetId)
                 partial.setTextViewText(R.id.w_tasks_group_btn, WidgetVaultHelper.resolveTaskGroupHeaderTitle(context, grp))
                 partial.setTextViewText(R.id.w_tasks_sort_btn, WidgetVaultHelper.sortBadgeText(srt))
+                partial.setImageViewResource(
+                    R.id.w_tasks_hide_done_btn,
+                    if (hideDone) R.drawable.ic_w_done_hide else R.drawable.ic_w_done_show
+                )
+                partial.setInt(
+                    R.id.w_tasks_hide_done_btn,
+                    "setBackgroundResource",
+                    if (hideDone) R.drawable.widget_btn_active_green_bg else R.drawable.widget_btn_bg
+                )
+                partial.setTextViewText(R.id.w_tasks_empty, if (hideDone) "Đã xong hết" else "Chưa có việc")
                 mgr.partiallyUpdateAppWidget(widgetId, partial)
                 mgr.notifyAppWidgetViewDataChanged(intArrayOf(widgetId), R.id.w_tasks_list)
             }
@@ -573,6 +585,17 @@ class TasksWidgetProvider : AppWidgetProvider() {
             }
             return
         }
+        if (intent.action == DualWidgetContract.ACTION_TOGGLE_HIDE_DONE) {
+            val widgetId = intent.getIntExtra(
+                DualWidgetContract.EXTRA_WIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID
+            )
+            if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                WidgetVaultHelper.toggleWidgetHideDone(context, widgetId)
+                DualWidgetContract.refreshHeaderAndList(context, DualWidgetContract.KIND_TASKS, widgetId)
+            }
+            return
+        }
         super.onReceive(context, intent)
     }
 
@@ -629,6 +652,7 @@ class TasksWidgetProvider : AppWidgetProvider() {
 
             val groupFilter = WidgetVaultHelper.getWidgetGroupFilter(context, widgetId, WidgetVaultHelper.GROUP_ALL)
             val sortMode = WidgetVaultHelper.getWidgetSortMode(context, widgetId)
+            val hideDone = WidgetVaultHelper.getWidgetHideDone(context, widgetId)
 
             views.setTextViewText(
                 R.id.w_tasks_group_btn,
@@ -638,6 +662,16 @@ class TasksWidgetProvider : AppWidgetProvider() {
                 R.id.w_tasks_sort_btn,
                 WidgetVaultHelper.sortBadgeText(sortMode)
             )
+            views.setImageViewResource(
+                R.id.w_tasks_hide_done_btn,
+                if (hideDone) R.drawable.ic_w_done_hide else R.drawable.ic_w_done_show
+            )
+            views.setInt(
+                R.id.w_tasks_hide_done_btn,
+                "setBackgroundResource",
+                if (hideDone) R.drawable.widget_btn_active_green_bg else R.drawable.widget_btn_bg
+            )
+            views.setTextViewText(R.id.w_tasks_empty, if (hideDone) "Đã xong hết" else "Chưa có việc")
 
             // Open App Task tab
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
@@ -667,6 +701,17 @@ class TasksWidgetProvider : AppWidgetProvider() {
                     groupIntent,
                     mutableTemplate = true
                 )
+            )
+
+            // Instant 0ms 1-tap Broadcast Toggle Hide/Show completed tasks
+            val hideDoneIntent = Intent(context, TasksWidgetProvider::class.java).apply {
+                action = DualWidgetContract.ACTION_TOGGLE_HIDE_DONE
+                putExtra(DualWidgetContract.EXTRA_WIDGET_ID, widgetId)
+                data = Uri.parse("obsidianquick://tasks_hide_done/$widgetId")
+            }
+            views.setOnClickPendingIntent(
+                R.id.w_tasks_hide_done_btn,
+                DualWidgetContract.buildBroadcastPendingIntent(context, 35000 + widgetId, hideDoneIntent)
             )
 
             // Instant 0ms 1-tap Broadcast Sort cycle (Mới → Tên → Sao ★) — ZERO popup / ZERO Activity!
@@ -750,8 +795,15 @@ private class TasksRemoteViewsFactory(
     override fun onDataSetChanged() {
         val groupFilter = WidgetVaultHelper.getWidgetGroupFilter(context, widgetId, WidgetVaultHelper.GROUP_ALL)
         val sortMode = WidgetVaultHelper.getWidgetSortMode(context, widgetId)
+        val hideDone = WidgetVaultHelper.getWidgetHideDone(context, widgetId)
         // Reads from 0.01ms RAM / 0.2ms local mirror — ZERO SAF IPC lag!
-        items = WidgetVaultHelper.loadTasksForWidget(context, groupFilter, sortMode, fastMirror = true)
+        items = WidgetVaultHelper.loadTasksForWidget(
+            context,
+            groupFilter,
+            sortMode,
+            fastMirror = true,
+            hideDone = hideDone
+        )
     }
 
     override fun onDestroy() {
